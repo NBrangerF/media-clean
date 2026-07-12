@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-12
 
-**Status:** Draft based on approved direction; awaiting review of this written specification
+**Status:** Source implementation complete on 2026-07-12; Windows installer build and GPU backend calibration remain Windows-host acceptance gates
 
 **Project:** Frameflow Cleaner
 **Purpose:** Non-commercial research, offline Windows utility

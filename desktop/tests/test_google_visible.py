@@ -1,0 +1,13 @@
+from frameflow_cleaner.cuda import CudaCapability
+from frameflow_cleaner.domain import ResultStatus
+from frameflow_cleaner.google_visible import GoogleDetection, visible_gate
+
+
+def test_visible_gate_requires_confident_detection():
+    result = visible_gate(GoogleDetection(7, 0.95, (1, 2, 3, 4)), CudaCapability(True, "GPU", 8192, None))
+    assert result.status is ResultStatus.NOT_APPLICABLE
+
+
+def test_visible_gate_is_unsupported_without_cuda():
+    result = visible_gate(GoogleDetection(12, 1.0, (1, 2, 3, 4)), CudaCapability(False, None, 0, "CUDA 不可用"))
+    assert result.status is ResultStatus.UNSUPPORTED
