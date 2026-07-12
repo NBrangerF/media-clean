@@ -102,6 +102,17 @@ def clean_container(source: Path, temporary_destination: Path, reference: MediaP
     return temporary_destination
 
 
+def merge_repaired_video(repaired_video: Path, original: Path, destination: Path, *, runner: Run = subprocess.run) -> Path:
+    partial = destination.with_suffix(destination.suffix + ".partial")
+    if partial.exists():
+        partial.unlink()
+    _run([str(find_binary("ffmpeg")), "-y", "-v", "error", "-xerror", "-i", str(repaired_video), "-i", str(original), "-map", "0:v:0", "-map", "1:a?", "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1", "-c:v", "copy", "-c:a", "copy", "-movflags", "+faststart", str(partial)], runner=runner)
+    if not partial.exists() or partial.stat().st_size == 0:
+        raise RuntimeError("FFmpeg 未生成有效的合成视频。")
+    os.replace(partial, destination)
+    return destination
+
+
 def _has_ai_marker(tags: dict[str, str]) -> bool:
     return any(marker in f"{key}={value}".lower() for key, value in tags.items() for marker in AI_MARKERS)
 

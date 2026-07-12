@@ -5,8 +5,8 @@
 ## Current source capability
 
 - Safe FFmpeg MP4 rewrite, metadata stripping, provenance UUID scan, full decode validation, original preservation, and JSON reports.
-- CUDA capability detection and an honest Google visible-watermark feature gate.
-- No temporal repair model/weights are bundled yet. Until their non-commercial redistribution and calibrated Windows evidence are approved, Google visible status remains `unsupported` or `not_applicable`; invisible status remains `unsupported`.
+- A calibrated, CPU/GPU-compatible reverse-alpha repair for the fixed 1280×720 Google Omni/Gemini lower-right marker. It runs only after a 12-frame profile match and reports `verified` only after a residual scan.
+- CUDA capability detection is retained for diagnostics and future research adapters; this calibrated repair does not require CUDA. Other visible-watermark layouts are `not_applicable` or `unsupported`; invisible status remains `unsupported`.
 
 ## Build on Windows x64
 

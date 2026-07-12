@@ -6,8 +6,8 @@ from typing import Callable
 
 from .cuda import CudaCapability, detect_cuda
 from .domain import CleanupOutcome, CleanupReport, CleanupRequest, ProgressEvent, ResultStatus, Stage, StageResult
-from .ffmpeg import clean_container, probe, validate_output
-from .google_visible import GoogleProfileDetector, visible_gate
+from .ffmpeg import clean_container, merge_repaired_video, probe, validate_output
+from .google_visible import GoogleProfileDetector, repair_google_omni, visible_gate
 from .preflight import validate_input
 from .provenance import assert_clean_provenance, scan_isobmff
 from .reporting import write_report
@@ -28,12 +28,21 @@ def run_cleanup(request: CleanupRequest, emit: Callable[[ProgressEvent], None], 
         validate_input(request.source, source_probe)
         if request.cancel_event.is_set(): raise InterruptedError
         _emit(emit, Stage.VISIBLE_GOOGLE, "检查 Google 可见标记", 25)
-        visible = visible_gate((detector or GoogleProfileDetector()).detect(request.source), cuda or detect_cuda())
+        detection = (detector or GoogleProfileDetector()).detect(request.source)
+        visible = visible_gate(detection, cuda or detect_cuda())
         if request.cancel_event.is_set(): raise InterruptedError
         _emit(emit, Stage.INVISIBLE, "记录隐形水印限制", 35)
         _emit(emit, Stage.ENCODING, "重写 MP4 与元数据", 55)
         temporary = request.job_dir / "derivative.mp4"
-        clean_container(request.source, temporary, source_probe)
+        if visible.status is ResultStatus.ATTEMPTED_UNVERIFIED:
+            repaired = request.job_dir / "repaired-video.mp4"
+            visible = repair_google_omni(request.source, repaired, detection)
+            if visible.status is ResultStatus.VERIFIED:
+                merge_repaired_video(repaired, request.source, temporary)
+            else:
+                clean_container(request.source, temporary, source_probe)
+        else:
+            clean_container(request.source, temporary, source_probe)
         if request.cancel_event.is_set(): raise InterruptedError
         _emit(emit, Stage.VALIDATING, "全量解码并验证结果", 80)
         output_probe = validate_output(source_probe, temporary)

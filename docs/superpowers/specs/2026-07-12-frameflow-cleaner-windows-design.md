@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-12
 
-**Status:** Source implementation complete on 2026-07-12; Windows installer build and GPU backend calibration remain Windows-host acceptance gates
+**Status:** Google Omni 1280×720 detector calibrated on 2026-07-12; Windows installer build remains the release acceptance gate
 
 **Project:** Frameflow Cleaner
 **Purpose:** Non-commercial research, offline Windows utility
@@ -11,10 +11,10 @@
 
 Replace the cloud-cleanup path for this use case with one self-contained Windows x64 desktop application. A user installs one `Frameflow-Cleaner-Setup-x64.exe`, drags a local video into its window, and receives a separate derivative MP4 plus a machine-readable report. The application does not require a web page, account, Vercel, Google Cloud, or video upload.
 
-The release is a **GPU-capable package with a safe CPU fallback**:
+The release is a **CPU-first package with optional GPU diagnostics**:
 
-- an NVIDIA GPU with a compatible driver enables the Google Omni visible-watermark research adapter;
-- without a compatible GPU, the application still performs local safe-container metadata cleaning and validation;
+- the calibrated Google Omni reverse-alpha repair runs locally on CPU or GPU;
+- NVIDIA/CUDA capability is recorded locally for diagnostics and future research adapters, but is not a prerequisite for this profile;
 - it never reports a visible or invisible watermark as removed unless that individual post-condition is verified.
 
 ## 2. Scope and non-goals
@@ -23,7 +23,7 @@ The release is a **GPU-capable package with a safe CPU fallback**:
 
 - Windows 10/11 x64 only.
 - Drag-and-drop `.mp4` and `.mov` inputs; output is a new `.mp4` beside the input.
-- Google Omni/Gemini-style lower-right visible mark only, when detector confidence and CUDA validation gates pass.
+- Google Omni/Gemini-style lower-right visible mark only, when the fixed 1280×720 detector profile and residual validation gates pass.
 - Local metadata/provenance cleaning through a freshly written FFmpeg MP4, full decode, and container/provenance scan.
 - A JSON report with independent visible / invisible / metadata outcomes.
 - Original file preservation, cancellation, clear error recovery, and local logs.
@@ -54,7 +54,7 @@ Dropping one file immediately starts a job. The window switches to a stage displ
 ```text
 Analysing video                 complete
 Checking Google visible mark    complete / not applicable / unsupported
-GPU temporal repair             running / skipped
+Google Omni alpha repair        running / skipped
 Rewriting MP4 and metadata      running
 Decoding and validating output  running
 ```
@@ -80,9 +80,9 @@ The application has no global “all clean” badge. It reports the following in
 
 | Stage | Possible result | Meaning |
 |---|---|---|
-| Google visible watermark | `verified` | Multi-frame detection, repair, residual scan, temporal checks, and output decode passed. |
+| Google visible watermark | `verified` | Multi-frame detection, reverse-alpha repair, residual scan, and output decode passed. |
 | Google visible watermark | `not_applicable` | Input did not match the Google profile. |
-| Google visible watermark | `unsupported` | CUDA/backend/license preconditions were unavailable; video pixels were not modified for this purpose. |
+| Google visible watermark | `unsupported` | The calibrated detector/assets were unavailable; video pixels were not modified for this purpose. |
 | Google visible watermark | `attempted_unverified` / `failed` | A backend ran but did not meet the publish gate; no visible-removal success is asserted. |
 | Metadata/provenance | `verified` | New container passed metadata/provenance checks and full decode. |
 | Metadata/provenance | `failed` | No derivative is published. |
@@ -101,7 +101,7 @@ PySide6 desktop UI
 Isolated worker process
     ├── probe and safety policy
     ├── Google marker detector / mask consensus
-    ├── CUDA temporal repair adapter (optional)
+    ├── calibrated Google Omni reverse-alpha adapter
     ├── FFmpeg single final MP4 encode
     ├── provenance/metadata validator
     └── report writer and atomic publish
@@ -122,7 +122,7 @@ desktop/
 │   ├── adapters/
 │   │   ├── ffmpeg.py           # argv-safe probing, encode, full decode
 │   │   ├── google_marker.py    # profile/versioned detector and mask consensus
-│   │   ├── temporal_repair.py  # CUDA adapter boundary
+│   │   ├── google_visible.py   # Calibrated reverse-alpha profile
 │   │   └── provenance.py       # ISO-BMFF/C2PA/JUMBF and tag scans
 │   └── worker.py               # JSON-lines worker entrypoint
 ├── resources/
@@ -143,29 +143,29 @@ The existing `cleanup-worker/cleanup_worker/media.py` contract is reused or extr
 
 1. Canonicalise and read the selected local path without modifying it.
 2. Probe streams with `ffprobe`; reject files with no video stream, zero duration, unreadable containers, or unsupported excessive limits.
-3. Detect CUDA availability, GPU name, driver compatibility, free memory, and packaged model presence. This information is recorded in the report, not sent anywhere.
+3. Detect CUDA availability, GPU name, driver compatibility, and free memory. This information is diagnostic-only and is recorded in the report, not sent anywhere.
 4. Create a unique local job directory under `%LOCALAPPDATA%\FrameflowCleaner\jobs\<uuid>`. Temp data never shares the source directory.
 
 MVP limits: one video at a time, maximum 120 seconds and 4K input. The app can lower the repair ROI resolution but never silently changes the delivered video dimensions.
 
 ### 6.2 Google visible watermark profile
 
-The initial profile is only for the reviewed Google Omni/Gemini lower-right marker. The detector samples at least 12 evenly distributed frames, evaluates a normalized lower-right candidate region, and requires all of the following before repair:
+The initial profile is only for the reviewed 1280×720 Google Omni/Gemini lower-right marker. The detector samples 12 evenly distributed frames, evaluates the fixed `(1136, 576, 48, 48)` candidate region against the reviewed alpha asset, and requires all of the following before repair:
 
 - at least 8 valid samples;
-- mask placement consensus of at least 0.90;
-- a stable candidate bounding box across samples;
+- at least 8 alpha-template correlation scores of 0.45 or greater;
+- median correlation stored as the profile confidence;
 - a profile-version match recorded in the report.
 
 If any gate fails, the visible stage is `not_applicable` or `unsupported`; the app does not guess or crop content away.
 
-### 6.3 CUDA temporal repair
+### 6.3 Google Omni reverse-alpha repair
 
-For a matched profile and compatible NVIDIA GPU, the worker creates a padded ROI mask and repairs only that ROI. It chunks the sequence with overlap, processes the crop using FP16 CUDA video inpainting, then composits the repaired crop back into each frame. The final audio/video is encoded only once after all frame work has completed.
+For a matched profile, the worker repairs only the detected 48×48 ROI on every frame with the reviewed alpha asset: it reverses the observed white alpha composite, writes a temporary video-only stream, then uses FFmpeg to merge that stream with the source audio while stripping container metadata. This is deterministic and does not need CUDA, a model download, or generic image inpainting.
 
-The initial research adapter is a separately calibrated integration of a general video-inpainting model such as [ProPainter](https://github.com/sczhou/ProPainter), not copied “watermark removal” code. Its repository requires CUDA and lists a non-commercial S-Lab license; it also removed watermark-removal demos. Before distribution, the implementation must verify that code, weights, and redistribution terms allow inclusion in the offline research installer, include required attribution/license text, and pin exact model hashes.
+The implementation uses the Apache-2.0 `remove-ai-watermarks` 0.14.1 Gemini alpha asset and detector support. It does not call that project's MP4 metadata writer, because deleting MP4 boxes in place can invalidate chunk offsets. No generic watermark remover, user-supplied mask, crop workaround, or non-Google profile is enabled.
 
-If GPU memory is insufficient or the adapter errors, the worker discards its pixel-modified temp output, reports `unsupported` or `attempted_unverified`, and continues only with safe metadata processing if that mode remains valid. There is no CPU single-frame inpainting fallback.
+If the writer, residual scan, or final validation fails, the worker discards the repaired pixel output, reports `attempted_unverified` or `failed`, and continues only with safe metadata processing if that mode remains valid.
 
 ### 6.4 Container and metadata cleaning
 
@@ -182,7 +182,7 @@ Before atomic publication, the worker performs:
 3. duration/dimension/timing tolerance checks;
 4. global, stream, chapter, and known AI-provenance tag scan;
 5. C2PA/JUMBF/known provenance UUID scan on the new container;
-6. for a visible-repair candidate, sampled residual detection and temporal seam/flicker metrics.
+6. for a visible-repair candidate, sampled residual alpha-template detection.
 
 Failure removes only temp output and produces a report with a bounded error code. Success moves the completed derivative atomically to the destination and writes the report alongside it.
 
@@ -194,9 +194,9 @@ The deliverable is one signed Windows installer:
 Frameflow-Cleaner-Setup-x64.exe
 ```
 
-It contains the PyInstaller executable, Python runtime, PySide6 resources, FFmpeg/ffprobe, CUDA-capable PyTorch dependencies, model weights, attributions, and the Inno Setup uninstall entry. It is expected to be large (roughly 3–6 GB); this is the trade-off for fully offline first use.
+It contains the PyInstaller executable, Python runtime, PySide6 resources, FFmpeg/ffprobe, the reviewed Apache-2.0 profile asset, attributions, and the Inno Setup uninstall entry. It is expected to be hundreds of megabytes rather than a multi-gigabyte model bundle.
 
-The installer checks Windows x64, write access, free disk, and NVIDIA driver availability. NVIDIA drivers are not redistributed; the bundled CUDA user-space runtime requires a compatible already-installed driver. A machine without a compatible NVIDIA GPU can still install and run metadata cleaning; the UI explains why visible repair is unavailable.
+The installer checks Windows x64, write access, and free disk. It does not require, bundle, or redistribute NVIDIA drivers. A CPU-only machine can run both the calibrated Google profile and metadata cleaning.
 
 The release process builds in a clean Windows x64 environment, produces a SHA-256 checksum and a software-bill-of-materials file, scans the final installer, then signs it with an Authenticode certificate. An unsigned internal research build may show a Windows SmartScreen warning and must not be presented as a production-ready public installer.
 
@@ -213,22 +213,22 @@ The release process builds in a clean Windows x64 environment, produces a SHA-25
 
 - Unit: path safety, state transitions, FFmpeg argv construction, cancellation, report schema, detector consensus, and no output-overwrite policy.
 - Fixture integration: clean a consented Google sample; verify original hash unchanged, output full decode, metadata/provenance scan, and report schema.
-- GPU adapter: mock CUDA success/failure/OOM; verify fallback never labels a result `verified`.
+- Google profile: exercise CPU/GPU diagnostic states; verify the profile is never `verified` without detector and residual evidence.
 - Packaging smoke: install/uninstall in a clean Windows VM, launch without a development Python install, drag a fixture, and open result/report.
 
 ### Release acceptance
 
-1. On a supported NVIDIA Windows machine, the supplied 10-second 1280×720 Google sample produces an output whose original is unchanged, audio plays, and full decode passes.
-2. The visible stage may be `verified` only when stored detector, residual, and temporal evidence passes thresholds.
+1. On a Windows x64 machine, the supplied 10-second 1280×720 Google sample produces an output whose original is unchanged, audio plays, and full decode passes.
+2. The visible stage may be `verified` only when stored detector and residual evidence passes thresholds.
 3. The resulting container has no supported AI-provenance metadata / C2PA/JUMBF manifestation found by the validator.
-4. A no-GPU machine finishes metadata cleaning and reports visible `unsupported`; it must not create an unverifiable “clean” claim.
+4. A CPU-only machine completes the calibrated profile; a non-matching video reports `not_applicable` and must not create an unverifiable “clean” claim.
 5. All outputs and reports work with the network disabled.
 
 ## 10. Delivery phases
 
 1. **Offline core:** PySide6 drag/drop app, current safe FFmpeg core, report, CPU behavior, tests.
-2. **Google GPU adapter:** marker profile, CUDA preflight, temporal repair integration, publish gate, calibrated sample benchmark.
-3. **Windows distribution:** immutable core bundle and, only after license/validation approval, model bundle; attribution/licenses, PyInstaller, Inno Setup, checksum/SBOM, signed installer.
+2. **Google profile adapter:** marker profile, alpha asset integration, residual publish gate, calibrated sample benchmark.
+3. **Windows distribution:** immutable core bundle, attribution/licenses, PyInstaller, Inno Setup, checksum/SBOM, signed installer.
 4. **Research release gate:** fresh Windows NVIDIA machine validation, repeatability test, user-facing limitations review.
 
-MVP completion means phases 1 and 3 are stable and phase 2 is enabled only if its validation/redistribution gates pass. The absence of a validated GPU adapter is reported honestly, not hidden by a weaker fallback.
+MVP completion means phases 1–3 are stable. Profiles outside the validated Google Omni 1280×720 case are reported honestly as not applicable, not approximated with a generic fallback.

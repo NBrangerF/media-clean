@@ -8,6 +8,7 @@ def test_visible_gate_requires_confident_detection():
     assert result.status is ResultStatus.NOT_APPLICABLE
 
 
-def test_visible_gate_is_unsupported_without_cuda():
+def test_visible_gate_allows_calibrated_cpu_repair():
     result = visible_gate(GoogleDetection(12, 1.0, (1, 2, 3, 4)), CudaCapability(False, None, 0, "CUDA 不可用"))
-    assert result.status is ResultStatus.UNSUPPORTED
+    assert result.status is ResultStatus.ATTEMPTED_UNVERIFIED
+    assert result.evidence["cudaAvailable"] is False
