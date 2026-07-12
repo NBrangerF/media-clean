@@ -1,7 +1,8 @@
 # Build on Windows: pyinstaller --noconfirm desktop/packaging/frameflow-cleaner.spec
 from pathlib import Path
 
-root = Path(SPECPATH).parent.parent
+# SPECPATH is the directory holding this spec: <repo>/desktop/packaging.
+root = Path(SPECPATH).parent
 resources = root / "resources"
 datas = [(str(resources), "resources")]
 
