@@ -6,6 +6,23 @@ from pathlib import Path
 from .cuda import CudaCapability
 from .domain import ResultStatus, StageResult
 
+GOOGLE_OMNI_DIMENSIONS = frozenset({(1280, 720), (720, 1280)})
+GOOGLE_OMNI_MARK_SIZE = 48
+GOOGLE_OMNI_CORNER_INSET = 144
+
+
+def google_omni_roi(frame_size: tuple[int, int]) -> tuple[int, int, int, int] | None:
+    """Return the fixed lower-right ROI for supported Google Omni video sizes."""
+    if frame_size not in GOOGLE_OMNI_DIMENSIONS:
+        return None
+    width, height = frame_size
+    return (
+        width - GOOGLE_OMNI_CORNER_INSET,
+        height - GOOGLE_OMNI_CORNER_INSET,
+        GOOGLE_OMNI_MARK_SIZE,
+        GOOGLE_OMNI_MARK_SIZE,
+    )
+
 
 @dataclass(frozen=True)
 class GoogleDetection:
@@ -13,12 +30,12 @@ class GoogleDetection:
     consensus_ratio: float
     roi: tuple[int, int, int, int] | None
     median_score: float = 0.0
-    profile_version: str = "google-omni-v1"
+    profile_version: str = "google-omni-v2"
     reason: str | None = None
 
 
 class GoogleProfileDetector:
-    """Calibrated 1280x720 Google Omni lower-right profile."""
+    """Calibrated Google Omni lower-right profiles for 16:9 and 9:16 video."""
     def detect(self, source: Path) -> GoogleDetection:
         try:
             import cv2
@@ -28,9 +45,16 @@ class GoogleProfileDetector:
             try:
                 total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
                 width, height = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-                if (width, height) != (1280, 720) or total < 8:
-                    return GoogleDetection(0, 0.0, None, reason="当前仅校准 1280×720 Google Omni profile。")
-                x, y, size = 1136, 576, 48
+                frame_size = (width, height)
+                roi = google_omni_roi(frame_size)
+                if roi is None or total < 8:
+                    return GoogleDetection(
+                        0,
+                        0.0,
+                        None,
+                        reason="当前仅支持 1280×720 或 720×1280 Google Omni profile。",
+                    )
+                x, y, size, _ = roi
                 engine = GeminiEngine()
                 alpha = engine.get_alpha_map(get_watermark_size(width, height))
                 alpha = cv2.resize(alpha, (size, size))
@@ -46,8 +70,13 @@ class GoogleProfileDetector:
                     scores.append(float(cv2.matchTemplate(gray, alpha, cv2.TM_CCOEFF_NORMED)[0, 0]))
                 hits = sum(score >= 0.45 for score in scores)
                 median_score = float(np.median(scores)) if scores else 0.0
-                roi = (x, y, size, size) if hits >= 8 else None
-                return GoogleDetection(len(scores), hits / len(scores) if scores else 0.0, roi, median_score)
+                matched_roi = roi if hits >= 8 else None
+                return GoogleDetection(
+                    len(scores),
+                    hits / len(scores) if scores else 0.0,
+                    matched_roi,
+                    median_score,
+                )
             finally:
                 cap.release()
         except Exception as error:
@@ -83,7 +112,8 @@ def repair_google_omni(source: Path, destination: Path, detection: GoogleDetecti
             int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
             int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
         )
-        if not cap.isOpened() or fps <= 0 or frame_size != (1280, 720):
+        expected_roi = google_omni_roi(frame_size)
+        if not cap.isOpened() or fps <= 0 or expected_roi != detection.roi:
             return StageResult(ResultStatus.FAILED, "无法读取已校准的 Google Omni 视频。")
         writer = cv2.VideoWriter(
             str(destination), cv2.VideoWriter_fourcc(*"mp4v"), fps, frame_size
@@ -94,7 +124,7 @@ def repair_google_omni(source: Path, destination: Path, detection: GoogleDetecti
         try:
             engine = GeminiEngine()
             alpha = cv2.resize(
-                engine.get_alpha_map(get_watermark_size(1280, 720)), (width, height)
+                engine.get_alpha_map(get_watermark_size(*frame_size)), (width, height)
             ).astype(np.float32)[..., None]
             residuals, frames = [], 0
             while True:

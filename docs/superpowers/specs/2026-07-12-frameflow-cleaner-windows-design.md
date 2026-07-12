@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-12
 
-**Status:** Google Omni 1280×720 detector calibrated on 2026-07-12; Windows installer build remains the release acceptance gate
+**Status:** Google Omni 1280×720 and 720×1280 profile implementation complete on 2026-07-12; Windows installer build remains the release acceptance gate
 
 **Project:** Frameflow Cleaner
 **Purpose:** Non-commercial research, offline Windows utility
@@ -23,7 +23,7 @@ The release is a **CPU-first package with optional GPU diagnostics**:
 
 - Windows 10/11 x64 only.
 - Drag-and-drop `.mp4` and `.mov` inputs; output is a new `.mp4` beside the input.
-- Google Omni/Gemini-style lower-right visible mark only, when the fixed 1280×720 detector profile and residual validation gates pass.
+- Google Omni/Gemini-style lower-right visible mark only, when either the fixed 1280×720 landscape or 720×1280 portrait detector profile and residual validation gates pass.
 - Local metadata/provenance cleaning through a freshly written FFmpeg MP4, full decode, and container/provenance scan.
 - A JSON report with independent visible / invisible / metadata outcomes.
 - Original file preservation, cancellation, clear error recovery, and local logs.
@@ -150,7 +150,7 @@ MVP limits: one video at a time, maximum 120 seconds and 4K input. The app can l
 
 ### 6.2 Google visible watermark profile
 
-The initial profile is only for the reviewed 1280×720 Google Omni/Gemini lower-right marker. The detector samples 12 evenly distributed frames, evaluates the fixed `(1136, 576, 48, 48)` candidate region against the reviewed alpha asset, and requires all of the following before repair:
+The initial profiles are only for the reviewed Google Omni/Gemini lower-right marker in 1280×720 and 720×1280 video. The detector samples 12 evenly distributed frames and evaluates the 48×48 candidate region against the reviewed alpha asset: `(1136, 576, 48, 48)` for landscape and `(576, 1136, 48, 48)` for portrait. It requires all of the following before repair:
 
 - at least 8 valid samples;
 - at least 8 alpha-template correlation scores of 0.45 or greater;
@@ -218,7 +218,7 @@ The release process builds in a clean Windows x64 environment, produces a SHA-25
 
 ### Release acceptance
 
-1. On a Windows x64 machine, the supplied 10-second 1280×720 Google sample produces an output whose original is unchanged, audio plays, and full decode passes.
+1. On a Windows x64 machine, supplied 10-second 1280×720 and 720×1280 Google samples produce outputs whose originals are unchanged, audio plays, and full decode passes.
 2. The visible stage may be `verified` only when stored detector and residual evidence passes thresholds.
 3. The resulting container has no supported AI-provenance metadata / C2PA/JUMBF manifestation found by the validator.
 4. A CPU-only machine completes the calibrated profile; a non-matching video reports `not_applicable` and must not create an unverifiable “clean” claim.
@@ -231,4 +231,4 @@ The release process builds in a clean Windows x64 environment, produces a SHA-25
 3. **Windows distribution:** immutable core bundle, attribution/licenses, PyInstaller, Inno Setup, checksum/SBOM, signed installer.
 4. **Research release gate:** fresh Windows NVIDIA machine validation, repeatability test, user-facing limitations review.
 
-MVP completion means phases 1–3 are stable. Profiles outside the validated Google Omni 1280×720 case are reported honestly as not applicable, not approximated with a generic fallback.
+MVP completion means phases 1–3 are stable. Profiles outside the supported Google Omni 1280×720 and 720×1280 cases are reported honestly as not applicable, not approximated with a generic fallback.
